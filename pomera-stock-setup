@@ -1,0 +1,140 @@
+#!/usr/bin/python3 -I
+"""pomera-stock-setup: take the stock editor of this DM250 out of its own internal
+memory (eMMC) into /var/lib/pomera-stock. The eMMC is only read.
+
+  sudo pomera-stock-setup            set up (does nothing when already done)
+  sudo pomera-stock-setup --force    do it again
+  sudo pomera-stock-setup --remove   remove what was taken out (your documents stay)
+       pomera-stock-setup --check    exit 0 when it is set up
+"""
+import fcntl, hashlib, os, shutil, stat, subprocess, sys, tempfile, zlib
+DEV = '/dev/mmcblk0'; TOP = '/var/lib/pomera-stock'; ROOT = TOP + '/root'; M = 1 << 20
+# The shim calls into this very program by address: any other build must be refused.
+KNOWN = {'2dace80986ca505e6a162c25634326ebc40bd42ca66d6f6720b7205e6d8f7601'}
+# the unpacked root archive (p4) that goes with it
+KNOWN_ROOT = {'f05e3fdacb2a90f5551f732f1bc5600032e964cf27a860f71bf84146679f45c7'}
+SKIP = ('usr/share/locale/', 'usr/share/i18n/', 'usr/share/doc/', 'usr/share/icu/', 'usr/share/man/',
+        'usr/lib/python2.7/', 'etc/udev/', 'build/', 'dev/', 'usr/share/zoneinfo/right/', 'usr/share/zoneinfo/posix/')
+def stop(ja, en, code=1):
+    print('pomera-stock-setup: ' + (ja if os.environ.get('LANG', '').startswith('ja') else en), file=sys.stderr); sys.exit(code)
+def ready(): return os.path.isfile(ROOT + '/.complete')
+class Part:
+    """read-only loop mount of one ext4 partition; noload: no journal replay"""
+    def __init__(s, off, size): s.off, s.size = off, size
+    def __enter__(s):
+        """the directory, or None when there is no such file system"""
+        s.loop = None; s.on = False; s.dir = tempfile.mkdtemp(prefix='pomera-stock.', dir='/run')
+        try:
+            s.loop = subprocess.run(['losetup', '-r', '-f', '--show', '-o', str(s.off * M), '--sizelimit', str(s.size * M), DEV],
+                                    check=True, capture_output=True, text=True).stdout.strip()
+            subprocess.run(['mount', '-t', 'ext4', '-o', 'ro,noload,nosuid,nodev,noexec', s.loop, s.dir], check=True, capture_output=True)
+            s.on = True
+        except subprocess.CalledProcessError: return None
+        return s.dir
+    def __exit__(s, *a):
+        if s.on: subprocess.run(['umount', s.dir])
+        if s.loop: subprocess.run(['losetup', '-d', s.loop])
+        os.rmdir(s.dir)
+class Gz:
+    """reads one gzip stream out of a larger area, and knows the sha256 of what came out"""
+    def __init__(s, f): s.f, s.d, s.b, s.h = f, zlib.decompressobj(31), b'', hashlib.sha256()
+    def more(s):
+        if s.d.eof: return False
+        c = s.d.unconsumed_tail or s.f.read(1 << 18)
+        if not c: return False
+        o = s.d.decompress(c, M); s.h.update(o); s.b += o
+        return True
+    def read(s, n):
+        while len(s.b) < n and s.more(): pass
+        r, s.b = s.b[:n], s.b[n:]
+        return r
+    def digest(s):
+        while s.more(): s.b = b''
+        return s.h.hexdigest()
+def sha(p):
+    h = hashlib.sha256()
+    with open(p, 'rb') as f:
+        for b in iter(lambda: f.read(M), b''): h.update(b)
+    return h.hexdigest()
+def copytree(a, b):
+    for d, ds, fs in os.walk(a):
+        ds[:] = [x for x in ds if x != 'lost+found' and not os.path.islink(os.path.join(d, x))]
+        t = os.path.join(b, os.path.relpath(d, a)); os.makedirs(t, exist_ok=True)
+        for n in fs:
+            s = os.path.join(d, n)
+            if stat.S_ISREG(os.lstat(s).st_mode): shutil.copyfile(s, os.path.join(t, n)); os.chmod(os.path.join(t, n), 0o644)
+def cpio(f, out):
+    """newc archive -> out; no devices, no setuid, nothing outside out"""
+    def rd(n):
+        b = f.read(n)
+        if len(b) != n: raise EOFError
+        return b
+    links = []
+    while True:
+        h = rd(110)
+        if h[:6] != b'070701': raise ValueError('not a newc archive')
+        v = [int(h[6 + 8 * i:14 + 8 * i], 16) for i in range(13)]; mode, size, nl = v[1], v[6], v[11]
+        name = rd(nl)[:-1].decode('utf-8', 'surrogateescape'); rd(-(110 + nl) % 4); data = rd(size); rd(-size % 4)
+        if name == 'TRAILER!!!': break
+        name = os.path.normpath(name)
+        if name == '.' : continue
+        if name.startswith(('/', '..')): raise ValueError('bad path')
+        if (name + '/').startswith(SKIP): continue
+        p = os.path.join(out, name)
+        if stat.S_ISDIR(mode): os.makedirs(p, exist_ok=True)
+        elif stat.S_ISLNK(mode): links.append((data.decode('utf-8', 'surrogateescape'), p))
+        elif stat.S_ISREG(mode):
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, 'wb') as o: o.write(data)
+            os.chmod(p, mode & 0o755)
+    for t, p in links:                       # last, so that nothing is ever written through one
+        if not os.path.lexists(p): os.makedirs(os.path.dirname(p), exist_ok=True); os.symlink(t, p)
+def main():
+    a = sys.argv[1:]
+    if a == ['--check']: sys.exit(0 if ready() else 1)
+    if a and a not in (['--force'], ['--remove']): print(__doc__); sys.exit(2)
+    if os.geteuid(): stop('sudo を付けて実行してください: sudo pomera-stock-setup', 'run it with sudo')
+    os.environ['PATH'] = '/usr/sbin:/usr/bin:/sbin:/bin'; os.umask(0o022)
+    try:                                       # pomera holds this while it runs
+        hold = open(ROOT + '/.complete'); fcntl.flock(hold, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except FileNotFoundError: hold = None
+    except BlockingIOError: stop('純正エディタが開いています。終了してから実行してください', 'the editor is running: close it first')
+    if a == ['--remove']:
+        shutil.rmtree(TOP, ignore_errors=True); print('取り出したファイルを消しました（文書はそのままです）'); return
+    if ready() and not a: print('セットアップ済みです。pomera と入力すると起動します'); return
+    if not os.path.exists(DEV): stop('本体の内蔵メモリが見つかりません', 'no internal memory', 3)
+    os.makedirs(TOP, exist_ok=True); fs = os.statvfs(TOP)
+    if fs.f_bavail * fs.f_frsize < 400 * M: stop('SD カードの空きが足りません（400MB 必要です）', 'needs 400 MB free')
+    new = TOP + '/root.new'; shutil.rmtree(new, ignore_errors=True); os.makedirs(new)
+    try:
+        with Part(3433, 32) as d:
+            p = d and d + '/FactoryMode.RELEASE'
+            if not p or not os.path.isfile(p): stop('純正エディタが見つかりません。この本体には対応していません', 'the stock editor was not found', 3)
+            if sha(p) not in KNOWN: stop('純正エディタの版が、確認済みの物と違います。安全のため中止しました', 'unknown build of the stock editor: stopped', 3)
+            print('純正エディタを確認しました。取り出しています（2 分ほど）', flush=True)
+            shutil.copyfile(p, new + '/FactoryMode.RELEASE'); os.chmod(new + '/FactoryMode.RELEASE', 0o755)
+        with open(DEV, 'rb') as f:
+            f.seek(34 * M); h = f.read(8)
+            if h[:4] != b'KRNL': stop('純正の基本ファイルが見つかりません', 'no stock root image', 3)
+            if Gz(f).digest() not in KNOWN_ROOT: stop('純正の基本ファイルの版が、確認済みの物と違います。安全のため中止しました', 'unknown stock root image: stopped', 3)
+            f.seek(34 * M + 8); cpio(Gz(f), new)          # nothing is unpacked before the check
+        with Part(610, 256) as d:
+            if not d or not os.path.isdir(d + '/ATOK'): stop('ATOK の辞書が見つかりません', 'no ATOK data', 3)
+            copytree(d, new + '/home/ro_data')
+        with Part(4391, 4) as d:                               # factory-fresh ATOK user dictionaries
+            t = d and d + '/mmcblk0p8/.justsystems'
+            if not t or os.path.realpath(t) != t or not os.path.isdir(t): stop('ATOK の利用者辞書のひな型が見つかりません', 'no ATOK user dictionary template', 3)
+            copytree(t, new + '/user_dic_seed/.justsystems')
+        with Part(3176, 1) as d:
+            if d and os.path.isfile(d + '/brightlevel.dat') and not os.path.islink(d + '/brightlevel.dat'): shutil.copyfile(d + '/brightlevel.dat', new + '/brightlevel.dat')
+        for x in ('dev', 'proc', 'sys', 'tmp', 'mnt', 'media', 'home/public', 'home/user_dic', 'home/sys', 'home/sys2', 'home/sys_info', 'home/sync_dir'):
+            q = os.path.join(new, x)
+            if os.path.islink(q): os.unlink(q)
+            os.makedirs(q, exist_ok=True)
+        open(new + '/shim.so', 'w').close()                    # the package's shim is bound over it
+        open(new + '/.complete', 'w').close(); subprocess.run(['sync', '-f', new])
+        if os.path.exists(ROOT + '/.complete'): os.unlink(ROOT + '/.complete')
+        shutil.rmtree(ROOT, ignore_errors=True); os.rename(new, ROOT)
+    finally: shutil.rmtree(new, ignore_errors=True)
+    print('セットアップが終わりました。文字だけの画面（コンソール）で pomera と入力すると起動します')
+main()
