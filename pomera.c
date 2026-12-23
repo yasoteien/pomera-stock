@@ -249,7 +249,7 @@ static int file_state(const char *st, const char *sys)
 	char m[800], had[1400], is[1400], a[800], b[800]; snprintf(m, sizeof m, "%s/path", sys);
 	int marked = gets_(m, had, sizeof had) > 0, left = 0; struct stat y;
 	for (int i = 0; i < 3; i++) { snprintf(b, sizeof b, "%s/%s", sys, HIBE[i]); if (!lstat(b, &y) && y.st_size) left = 1; }
-	if (!marked && left) snprintf(had, sizeof had, "?");          /* the last run ended badly: whose text it is, is not known */
+	if (!marked && left) snprintf(had, sizeof had, ja ? "前回の文書" : "the last document");          /* the last run ended badly: whose text it is, is not known */
 	if (marked || left) {
 		mark_line(is, sizeof is);
 		if (!strcmp(had, is)) { F.resume = 1; return 0; }
@@ -263,8 +263,8 @@ static int file_state(const char *st, const char *sys)
 		snprintf(a, sizeof a, "%s/kept-%lld", st, (long long)time(0));
 		if (rename(sys, a)) die(a);
 		mkp(sys, 0700);
-		fprintf(stderr, ja ? "pomera: 「%s」の保存していない変更を %s に移しました（文書が無いか、ほかで変更されています）\n"
-		                   : "pomera: unsaved changes of %s were moved to %s (the document is gone or was changed elsewhere)\n", had, a);
+		fprintf(stderr, ja ? "pomera: 「%s」の保存していない変更を %s に移しました（文書が無いか、ほかで変更されたか、前回の終了が正常でなかったためです）\n"
+		                   : "pomera: unsaved changes of %s were moved to %s (it is gone, was changed elsewhere, or the last run ended badly)\n", had, a);
 	}
 	for (int i = 0; HIBE[i]; i++) { snprintf(b, sizeof b, "%s/%s", sys, HIBE[i]); unlink(b); }
 	for (int i = 0; i < 2; i++) { const char *n = i ? "ver.bin" : "sys.bin"; snprintf(a, sizeof a, "%s/sys/%s", st, n); snprintf(b, sizeof b, "%s/%s", sys, n); cpfile(a, b); }

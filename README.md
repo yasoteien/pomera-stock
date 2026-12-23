@@ -53,7 +53,7 @@ sudo apt install pomera-stock
 
 ### 3. 本体から純正エディタを取り出す
 
-最初に 1 回だけ実行します。2 分ほどかかります。
+最初に 1 回だけ実行します。5 分ほどかかります。
 
 ```sh
 sudo pomera-stock-setup
@@ -81,6 +81,8 @@ pomera
 | 終了して Debian に戻る | Alt+Esc |
 | メニュー | menu |
 | 保存 / 開く | Ctrl+S / Ctrl+O |
+
+**メニューの「編集終了」では Debian に戻りません。** 「編集終了」は文書を閉じる操作です。エディタを抜けて Debian に戻る時は、Alt+Esc を押してください。
 
 保存せずに終了しても、書きかけの文章は復元用のデータとして保存され、次に `pomera` を実行した時に復元されます。
 
@@ -223,13 +225,13 @@ amd64 の Debian でクロスコンパイルします。コンパイラは `arm-
 sudo apt install git gcc-arm-linux-gnueabihf libc6-dev-armhf-cross linux-libc-dev fakeroot
 git clone https://github.com/yasoteien/pomera-stock.git
 cd pomera-stock
-./make_deb.sh 1.0
+./make_deb.sh 1.0.1
 ```
 
-`pomera-stock_1.0_armhf.deb` が生成されます。ポメラにコピーし、次のコマンドでインストールします。
+`pomera-stock_1.0.1_armhf.deb` が生成されます。ポメラにコピーし、次のコマンドでインストールします。
 
 ```sh
-sudo apt install ./pomera-stock_1.0_armhf.deb
+sudo apt install ./pomera-stock_1.0.1_armhf.deb
 ```
 
 ビルドに純正のファイルは不要です。生成したパッケージにも含まれません。

@@ -55,7 +55,7 @@ sudo apt install pomera-stock
 
 ### 3. Extract the stock editor from your Pomera
 
-Run this once. It takes about two minutes.
+Run this once. It takes about five minutes.
 
 ```sh
 sudo pomera-stock-setup
@@ -83,6 +83,8 @@ pomera
 | Quit and return to Debian | Alt+Esc |
 | Menu | menu |
 | Save / Open | Ctrl+S / Ctrl+O |
+
+**The menu item 編集終了 does not return to Debian.** It only closes the document. To leave the editor and return to Debian, press Alt+Esc.
 
 If you quit without saving, the unfinished text is kept and restored the next time you run `pomera`.
 
@@ -225,13 +227,13 @@ Cross-compile it on amd64 Debian. The compiler is `arm-linux-gnueabihf-gcc`.
 sudo apt install git gcc-arm-linux-gnueabihf libc6-dev-armhf-cross linux-libc-dev fakeroot
 git clone https://github.com/yasoteien/pomera-stock.git
 cd pomera-stock
-./make_deb.sh 1.0
+./make_deb.sh 1.0.1
 ```
 
-This makes `pomera-stock_1.0_armhf.deb`. Copy it to the Pomera and install it.
+This makes `pomera-stock_1.0.1_armhf.deb`. Copy it to the Pomera and install it.
 
 ```sh
-sudo apt install ./pomera-stock_1.0_armhf.deb
+sudo apt install ./pomera-stock_1.0.1_armhf.deb
 ```
 
 No stock files are needed for the build, and none end up in the package.
