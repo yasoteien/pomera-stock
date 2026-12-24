@@ -14,7 +14,7 @@ The editor's own screens are in Japanese. The messages of `pomera` and `pomera-s
 
 - A Pomera DM250 (Japanese model) running Debian 13 from an SD card
 - At least 400 MB free on the SD card (about 175 MB is used after the setup)
-- Stock software Ver. 1.1.0.0, 1.2.0.0, 1.3.0.0 or 1.4.0.0, or a unit that has never been updated (the setup checks the files and stops if they differ from the known ones). The Pomera's original system shows the version under 設定 > 本体情報
+- Stock software Ver. 1.1.0.0, 1.2.0.0, 1.3.0.0 or 1.4.0.0, or a unit that has never been updated (with a newer version the setup shows a note and goes on, but it has not been tested). The Pomera's original system shows the version under 設定 > 本体情報
 - A user who is in the `video` group
 
 If you do not have Debian on your Pomera yet, an SD card image for the DM250 is available: https://github.com/yasoteien/pomera-dm250-image/releases/latest
@@ -61,7 +61,9 @@ Run this once. It takes about five minutes.
 sudo pomera-stock-setup
 ```
 
-The extracted files go to `/var/lib/pomera-stock/`. If the stock software is not the build that was tested, the setup stops and leaves no extracted files behind. pomera-stock cannot be used on that machine.
+The extracted files go to `/var/lib/pomera-stock/`. If the stock editor itself is a different build, or a file it needs is missing, the setup stops and leaves no extracted files behind; this version of pomera-stock cannot be used then.
+
+Updating the stock software later does not affect the extracted files; the editor keeps working with them. To replace the libraries with the updated ones, run `sudo pomera-stock-setup --force`.
 
 | Command | What it does |
 |---|---|
@@ -137,7 +139,7 @@ Exit codes of `pomera-stock-setup`:
 | 0 | Ended normally |
 | 1 | Failed (no `sudo`, not enough space, the stock editor is running, and so on). With `--check`: not set up |
 | 2 | Wrong usage |
-| 3 | This machine is not supported (a required file was not found, or the build differs) |
+| 3 | This machine is not supported (a required file was not found or could not be read, or the stock editor itself is a different build) |
 
 ### File locations
 

@@ -12,11 +12,14 @@ DEV = '/dev/mmcblk0'; TOP = '/var/lib/pomera-stock'; ROOT = TOP + '/root'; M = 1
 # The shim calls into this very program by address: any other build must be refused.
 KNOWN = {'2dace80986ca505e6a162c25634326ebc40bd42ca66d6f6720b7205e6d8f7601'}
 # The unpacked root archive (p4) that goes with it. King Jim's updates replace this one and leave the
-# editor above, ATOK and the dictionaries (p6) alone, so every version has to be listed here.
+# editor above, ATOK and the dictionaries (p6) alone. One that is not listed is only warned about: the
+# editor does not depend on its addresses, and what the editor needs is checked after unpacking (NEEDS).
 KNOWN_ROOT = {'17f6a6e29a82ce5f16b475ac9a8ee1854aa4621220eca5e4efd4ceb7f1e384f0',  # factory, never updated
               'f05e3fdacb2a90f5551f732f1bc5600032e964cf27a860f71bf84146679f45c7',  # Ver.1.1.0.0
               '69e38515d59e0cc866fe5e9787f97f61e301f319814ffff9a865aba5bf9de350',  # Ver.1.2.0.0
               '5e593d8b7c4b1f16b5b2a93e6e03d28e91acac0e5284ab9fd4db4f9c4325ef8f'}  # Ver.1.3.0.0 and 1.4.0.0
+NEEDS = ('lib/ld-linux.so.3', 'lib/libc.so.6', 'lib/libm.so.6', 'lib/librt.so.1', 'lib/libdl.so.2', 'lib/libpthread.so.0',
+         'lib/libgcc_s.so.1', 'usr/lib/libstdc++.so.6')
 SKIP = ('usr/share/locale/', 'usr/share/i18n/', 'usr/share/doc/', 'usr/share/icu/', 'usr/share/man/',
         'usr/lib/python2.7/', 'etc/udev/', 'build/', 'dev/', 'usr/share/zoneinfo/right/', 'usr/share/zoneinfo/posix/')
 def stop(ja, en, code=1):
@@ -121,10 +124,18 @@ def main():
         with open(DEV, 'rb') as f:
             f.seek(34 * M); h = f.read(8)
             if h[:4] != b'KRNL': stop('純正 OS のシステムファイルが見つかりません', 'no stock root image', 3)
-            h = Gz(f).digest()
-            if h not in KNOWN_ROOT: stop('純正 OS のシステムファイル（ルートファイルシステム）が、確認済みのものと違います。安全のため中止しました\n  ' + h, 'unknown build of the stock OS root file system: stopped\n  ' + h, 3)
+            try: h = Gz(f).digest()
+            except zlib.error: stop('純正 OS のシステムファイルを読み取れません（データが壊れています）', 'the stock OS root file system cannot be read', 3)
+            new_os = h not in KNOWN_ROOT
+            if new_os: print('注意: 純正 OS のシステムファイルが、動作を確認したものと違います。このまま続けます\n  ' + h, flush=True)
             print('1/3 純正 OS のシステムファイルを取り出しています', flush=True)
-            f.seek(34 * M + 8); cpio(Gz(f), new)          # nothing is unpacked before the check
+            f.seek(34 * M + 8)
+            try: cpio(Gz(f), new)                         # the whole stream was read once before this
+            except (ValueError, EOFError): stop('純正 OS のシステムファイルの形式が、確認済みのものと違います。中止しました', 'unknown format of the stock OS root file system: stopped', 3)
+        for x in NEEDS:
+            q = os.path.realpath(os.path.join(new, x))    # the links in there are relative
+            if not q.startswith(os.path.realpath(new) + '/') or not os.path.isfile(q) or not os.path.getsize(q):
+                stop('純正エディタに必要なライブラリがありません。中止しました: ' + x, 'a library the editor needs is missing: ' + x, 3)
         with Part(610, 256) as d:
             if not d or not os.path.isdir(d + '/ATOK'): stop('ATOK の辞書が見つかりません', 'no ATOK data', 3)
             print('2/3 ATOK・辞書・フォントを取り出しています', flush=True)
@@ -146,4 +157,5 @@ def main():
         shutil.rmtree(ROOT, ignore_errors=True); os.rename(new, ROOT)
     finally: shutil.rmtree(new, ignore_errors=True)
     print('セットアップが終わりました。文字だけの画面（コンソール）で pomera と入力すると起動します')
+    if new_os: print('動作を確認していないバージョンの純正 OS です。うまく動かない場合は、上の「注意」の行と純正ソフトウェアのバージョンを添えてお知らせください\n  https://github.com/yasoteien/pomera-stock/issues')
 main()
