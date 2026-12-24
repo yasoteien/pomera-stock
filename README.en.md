@@ -14,7 +14,7 @@ The editor's own screens are in Japanese. The messages of `pomera` and `pomera-s
 
 - A Pomera DM250 (Japanese model) running Debian 13 from an SD card
 - At least 400 MB free on the SD card (about 175 MB is used after the setup)
-- The same build of the stock editor in the internal memory as the one tested (the setup checks this and stops if it differs)
+- Stock software Ver. 1.1.0.0, 1.2.0.0, 1.3.0.0 or 1.4.0.0, or a unit that has never been updated (the setup checks the files and stops if they differ from the known ones). The Pomera's original system shows the version under 設定 > 本体情報
 - A user who is in the `video` group
 
 If you do not have Debian on your Pomera yet, an SD card image for the DM250 is available: https://github.com/yasoteien/pomera-dm250-image/releases/latest
@@ -250,7 +250,9 @@ Either way, your documents, diary entries and `~/.local/share/pomera-stock/` sta
 
 ## What has been tested
 
-It was tested on one Pomera DM250 (Japanese model) with Debian 13 and Linux 7.3.10. The tests covered ATOK input and conversion, saving, vertical writing, the outline, split and compare views, the calendar, showing QR codes, and looking up words in the Meikyo Japanese dictionary, among others.
+It was tested on one Pomera DM250 (Japanese model, stock software Ver. 1.1.0.0) with Debian 13 and Linux 7.3.10. The tests covered ATOK input and conversion, saving, vertical writing, the outline, split and compare views, the calendar, showing QR codes, and looking up words in the Meikyo Japanese dictionary, among others.
+
+On the same unit, the setup, typing, conversion and saving were also checked with the stock OS root file system (the libraries and commands that the updates replace) of Ver. 1.4.0.0, which are identical to those of 1.3.0.0. The root file systems of Ver. 1.2.0.0 and of a never-updated unit were checked only in a test environment on a PC.
 
 The following have not been tested:
 
@@ -260,7 +262,7 @@ The following have not been tested:
 - The Pomera DM250US and DM200, and other DM250 units
 - Looking up words in the dictionaries other than Meikyo, and the scenario view
 
-Please report problems in [Issues](https://github.com/yasoteien/pomera-stock/issues). Include the Pomera model, the Debian and kernel versions, the version shown by `dpkg -s pomera-stock`, the message you saw, and the steps to reproduce the problem. Do not attach stock files or documents you do not want to make public.
+Please report problems in [Issues](https://github.com/yasoteien/pomera-stock/issues). Include the Pomera model and the version of its stock software, the Debian and kernel versions, the version shown by `dpkg -s pomera-stock`, the message you saw, and the steps to reproduce the problem. Do not attach stock files or documents you do not want to make public.
 
 ## About the stock software
 

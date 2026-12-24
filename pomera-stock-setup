@@ -11,8 +11,12 @@ import fcntl, hashlib, os, shutil, stat, subprocess, sys, tempfile, zlib
 DEV = '/dev/mmcblk0'; TOP = '/var/lib/pomera-stock'; ROOT = TOP + '/root'; M = 1 << 20
 # The shim calls into this very program by address: any other build must be refused.
 KNOWN = {'2dace80986ca505e6a162c25634326ebc40bd42ca66d6f6720b7205e6d8f7601'}
-# the unpacked root archive (p4) that goes with it
-KNOWN_ROOT = {'f05e3fdacb2a90f5551f732f1bc5600032e964cf27a860f71bf84146679f45c7'}
+# The unpacked root archive (p4) that goes with it. King Jim's updates replace this one and leave the
+# editor above, ATOK and the dictionaries (p6) alone, so every version has to be listed here.
+KNOWN_ROOT = {'17f6a6e29a82ce5f16b475ac9a8ee1854aa4621220eca5e4efd4ceb7f1e384f0',  # factory, never updated
+              'f05e3fdacb2a90f5551f732f1bc5600032e964cf27a860f71bf84146679f45c7',  # Ver.1.1.0.0
+              '69e38515d59e0cc866fe5e9787f97f61e301f319814ffff9a865aba5bf9de350',  # Ver.1.2.0.0
+              '5e593d8b7c4b1f16b5b2a93e6e03d28e91acac0e5284ab9fd4db4f9c4325ef8f'}  # Ver.1.3.0.0 and 1.4.0.0
 SKIP = ('usr/share/locale/', 'usr/share/i18n/', 'usr/share/doc/', 'usr/share/icu/', 'usr/share/man/',
         'usr/lib/python2.7/', 'etc/udev/', 'build/', 'dev/', 'usr/share/zoneinfo/right/', 'usr/share/zoneinfo/posix/')
 def stop(ja, en, code=1):
@@ -110,14 +114,16 @@ def main():
         with Part(3433, 32) as d:
             p = d and d + '/FactoryMode.RELEASE'
             if not p or not os.path.isfile(p): stop('純正エディタが見つかりません。この本体には対応していません', 'the stock editor was not found', 3)
-            if sha(p) not in KNOWN: stop('純正エディタの版が、確認済みの物と違います。安全のため中止しました', 'unknown build of the stock editor: stopped', 3)
+            h = sha(p)
+            if h not in KNOWN: stop('純正エディタのバージョンが、確認済みのものと違います。安全のため中止しました\n  ' + h, 'unknown build of the stock editor: stopped\n  ' + h, 3)
             print('純正エディタを確認しました。取り出しています（5 分ほど）', flush=True)
             shutil.copyfile(p, new + '/FactoryMode.RELEASE'); os.chmod(new + '/FactoryMode.RELEASE', 0o755)
         with open(DEV, 'rb') as f:
             f.seek(34 * M); h = f.read(8)
-            if h[:4] != b'KRNL': stop('純正の基本ファイルが見つかりません', 'no stock root image', 3)
-            if Gz(f).digest() not in KNOWN_ROOT: stop('純正の基本ファイルの版が、確認済みの物と違います。安全のため中止しました', 'unknown stock root image: stopped', 3)
-            print('1/3 基本ファイルを取り出しています', flush=True)
+            if h[:4] != b'KRNL': stop('純正 OS のシステムファイルが見つかりません', 'no stock root image', 3)
+            h = Gz(f).digest()
+            if h not in KNOWN_ROOT: stop('純正 OS のシステムファイル（ルートファイルシステム）が、確認済みのものと違います。安全のため中止しました\n  ' + h, 'unknown build of the stock OS root file system: stopped\n  ' + h, 3)
+            print('1/3 純正 OS のシステムファイルを取り出しています', flush=True)
             f.seek(34 * M + 8); cpio(Gz(f), new)          # nothing is unpacked before the check
         with Part(610, 256) as d:
             if not d or not os.path.isdir(d + '/ATOK'): stop('ATOK の辞書が見つかりません', 'no ATOK data', 3)
