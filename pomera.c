@@ -172,7 +172,9 @@ static void battery(void)
 }
 
 /* ---- the console: always given back ------------------------------------------------- */
-static struct { int on, drm, kb, tty, bl, mode, bright, blmax, seen, pipe; uint32_t con; struct drm_mode_crtc old; } C = { .drm = -1, .kb = -1, .tty = -1, .bl = -1, .seen = -1, .pipe = -1 };
+static struct { int on, drm, kb, tty, bl, mode, bright, blmax, seen, pipe, body[3]; uint32_t con; struct drm_mode_crtc old; } C = { .drm = -1, .kb = -1, .tty = -1, .bl = -1, .seen = -1, .pipe = -1 };
+static uint32_t cursor_plane, blend; static uint64_t blend_old;
+static void setblend(uint64_t v) { struct drm_mode_obj_set_property q = {.value = v, .prop_id = blend, .obj_id = cursor_plane, .obj_type = DRM_MODE_OBJECT_PLANE}; if (blend) ioctl(C.drm, DRM_IOCTL_MODE_OBJ_SETPROPERTY, &q); }
 static void bright(int v) { char b[16]; int n = snprintf(b, 16, "%d", v); if (C.bl >= 0 && pwrite(C.bl, b, n, 0) < 0) {} }
 static void backlight(void)
 {
@@ -185,6 +187,7 @@ static void giveback(void)
 	C.on = 0; if (seteuid(0)) {}
 	C.old.set_connectors_ptr = (uintptr_t)&C.con; C.old.count_connectors = 1;
 	ioctl(C.drm, DRM_IOCTL_MODE_SETCRTC, &C.old);
+	if (cursor_plane) { struct drm_mode_set_plane sp = {.plane_id = cursor_plane}; ioctl(C.drm, DRM_IOCTL_MODE_SETPLANE, &sp); setblend(blend_old); }
 	bright(C.bright);
 	if (C.tty >= 0) ioctl(C.tty, KDSETMODE, C.mode);
 	ioctl(C.kb, EVIOCGRAB, 0); ioctl(C.drm, DRM_IOCTL_DROP_MASTER, 0);
@@ -206,6 +209,53 @@ static void guard(void)
 	close(p[0]); C.pipe = p[1];
 }
 static void onsig(int s) { (void)s; quit = 1; }
+/* Two planes let the VOP put the text cursor over the page: the shim then composes nothing.
+ * Leaves env empty when this kernel cannot do it, and the shim goes on with its own copy. */
+static uint32_t dumb(int w, int h, int vh, int bpp, uint32_t fmt, uint32_t *fb, uint64_t *off)
+{
+	struct drm_mode_create_dumb cd = {.width = w, .height = h, .bpp = bpp}; if (ioctl(C.drm, DRM_IOCTL_MODE_CREATE_DUMB, &cd) || cd.pitch != (uint32_t)w * bpp / 8) return 0;
+	struct drm_mode_fb_cmd2 f2 = {.width = w, .height = vh, .pixel_format = fmt, .handles = {cd.handle}, .pitches = {cd.pitch}}; if (ioctl(C.drm, DRM_IOCTL_MODE_ADDFB2, &f2)) { struct drm_mode_destroy_dumb dd = {.handle = cd.handle}; ioctl(C.drm, DRM_IOCTL_MODE_DESTROY_DUMB, &dd); return 0; }
+	struct drm_mode_map_dumb md = {.handle = cd.handle}; if (ioctl(C.drm, DRM_IOCTL_MODE_MAP_DUMB, &md)) return 0;
+	*fb = f2.fb_id; *off = md.offset; return cd.handle;
+}
+static void planes(char *env, size_t n)
+{
+	static const char *const want[10] = {"FB_ID", "CRTC_ID", "SRC_X", "SRC_Y", "SRC_W", "SRC_H", "CRTC_X", "CRTC_Y", "CRTC_W", "CRTC_H"};
+	struct drm_set_client_cap cap = {DRM_CLIENT_CAP_ATOMIC, 1}; uint32_t id[8] = {0}, pl[2] = {0}, prop[10] = {0}, fb[6] = {0}, hd[6] = {0}; int fd[3] = {-1, -1, -1}; uint64_t off[6], coverage = 0;
+	struct drm_mode_get_plane_res pr = {.plane_id_ptr = (uintptr_t)id, .count_planes = 8};
+	*env = 0; if (ioctl(C.drm, DRM_IOCTL_SET_CLIENT_CAP, &cap) || ioctl(C.drm, DRM_IOCTL_MODE_GETPLANERESOURCES, &pr)) return;
+	for (uint32_t i = 0; i < pr.count_planes && i < 8; i++) {
+		uint32_t p[64]; uint64_t v[64]; struct drm_mode_obj_get_properties g = {.props_ptr = (uintptr_t)p, .prop_values_ptr = (uintptr_t)v, .count_props = 64, .obj_id = id[i], .obj_type = DRM_MODE_OBJECT_PLANE};
+		if (ioctl(C.drm, DRM_IOCTL_MODE_OBJ_GETPROPERTIES, &g)) return;
+		for (uint32_t k = 0; k < g.count_props && k < 64; k++) {
+			struct drm_mode_get_property q = {.prop_id = p[k]}; if (ioctl(C.drm, DRM_IOCTL_MODE_GETPROPERTY, &q)) return;
+			if (!strcmp(q.name, "type")) { if (v[k] == 1) pl[0] = id[i]; else if (!pl[1]) pl[1] = id[i]; }
+			for (int j = 0; j < 10; j++) if (!strcmp(q.name, want[j])) prop[j] = p[k];
+			/* A kernel that lets one choose: colours that are not multiplied by alpha. Without the property the VOP does just that. */
+			if (id[i] == pl[1] && !strcmp(q.name, "pixel blend mode")) {
+				struct drm_mode_property_enum e[8]; struct drm_mode_get_property w = {.prop_id = p[k], .enum_blob_ptr = (uintptr_t)e, .count_enum_blobs = 8};
+				if (!ioctl(C.drm, DRM_IOCTL_MODE_GETPROPERTY, &w)) for (uint32_t j = 0; j < w.count_enum_blobs && j < 8; j++) { if (!strcmp(e[j].name, "Coverage")) { blend = p[k]; coverage = e[j].value; } else if (!strcmp(e[j].name, "Pre-multiplied")) blend_old = e[j].value; }          /* the standard value is given back, not what a killed run may have left */
+			}
+		}
+	}
+	if (!pl[0] || !pl[1]) return;
+	for (int j = 0; j < 10; j++) if (!prop[j]) return;
+	for (int i = 0; i < 6; i++) {          /* two for the editor, which maps them in double height, one spare, three cursors */
+		uint32_t h = i < 3 ? dumb(W, H * 2, H, 16, DRM_FORMAT_RGB565, fb + i, off + i) : dumb(64, 64, 64, 32, DRM_FORMAT_ARGB8888, fb + i, off + i); hd[i] = h;
+		if (h && i < 3) { struct drm_prime_handle ph = {.handle = h, .flags = DRM_CLOEXEC | DRM_RDWR}; if (ioctl(C.drm, DRM_IOCTL_PRIME_HANDLE_TO_FD, &ph)) h = 0; else fd[i] = ph.fd; }
+		if (h) continue;
+		for (int j = 0; j < 6; j++) {          /* not enough memory: nothing is kept */
+			if (j < 3 && fd[j] >= 0) close(fd[j]);
+			if (fb[j]) ioctl(C.drm, DRM_IOCTL_MODE_RMFB, fb + j);
+			struct drm_mode_destroy_dumb dd = {.handle = hd[j]}; if (hd[j]) ioctl(C.drm, DRM_IOCTL_MODE_DESTROY_DUMB, &dd);
+		}
+		blend = 0; return;
+	}
+	int k = snprintf(env, n, "POMERA_PLANES=%u %d %u %d %u %d", fb[0], fd[0], fb[1], fd[1], fb[2], fd[2]);
+	for (int i = 3; i < 6; i++) k += snprintf(env + k, n - k, " %u %llu", fb[i], (unsigned long long)off[i]);
+	k += snprintf(env + k, n - k, " %u %u", pl[0], pl[1]); for (int j = 0; j < 10; j++) k += snprintf(env + k, n - k, " %u", prop[j]);
+	for (int i = 0; i < 3; i++) C.body[i] = fd[i]; cursor_plane = pl[1]; setblend(coverage);
+}
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec / 1e9; }
 
 /* ---- pomera FILE ------------------------------------------------------------------- */
@@ -419,7 +469,7 @@ int main(int c, char **v)
 	if (C.tty >= 0) ioctl(C.tty, KDSETMODE, KD_GRAPHICS);
 	{ struct drm_mode_crtc m = C.old; m.set_connectors_ptr = (uintptr_t)&C.con; m.count_connectors = 1; m.fb_id = fb[0].id; m.x = m.y = 0; if (ioctl(d, DRM_IOCTL_MODE_SETCRTC, &m)) die("SETCRTC"); }
 
-	char kms[256], openv[1500] = "";
+	char kms[256], pln[400], openv[1500] = ""; planes(pln, sizeof pln);
 	int n = snprintf(kms, sizeof kms, "POMERA_KMS=%d %u", d, cr[0]); for (int i = 0; i < NFB; i++) n += snprintf(kms + n, sizeof kms - n, " %u %llu", fb[i].id, (unsigned long long)fb[i].off);
 	if (F.on && !F.resume) snprintf(openv, sizeof openv, "POMERA_OPEN=%s\n%s\n%s", indoc ? "Pomera" : "open", F.name, F.ext);
 	pid_t me = getpid(), pid = fork(); if (pid < 0) die("fork");
@@ -428,12 +478,12 @@ int main(int c, char **v)
 		int lg = *lf ? open(lf, O_WRONLY | O_CREAT | O_TRUNC, 0644) : open("/dev/null", O_WRONLY), in = open("/dev/null", O_RDONLY);
 		if (dup2(in, 0) < 0 || dup2(lg, 1) < 0 || dup2(lg, 2) < 0) _exit(126);
 		setpgid(0, 0); struct rlimit rl = {0, 0}; setrlimit(RLIMIT_CORE, &rl);
-		for (int f = 3; f < 256; f++) if (f != d) close(f);
-		fcntl(d, F_SETFD, 0);
+		for (int f = 3; f < 256; f++) if (f != d && !(*pln && (f == C.body[0] || f == C.body[1] || f == C.body[2]))) close(f);
+		fcntl(d, F_SETFD, 0); if (*pln) for (int i = 0; i < 3; i++) fcntl(C.body[i], F_SETFD, 0);
 		if (chdir(R) || chroot(R) || chdir("/")) _exit(126);
 		be_user();
 		if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) || prctl(PR_SET_PDEATHSIG, SIGKILL) || getppid() != me) _exit(126);
-		char *env[] = {"LD_PRELOAD=/lib/libdl.so.2:/shim.so", "LANG=ja_JP.UTF-8", "TZ=Asia/Tokyo", "HOME=/home/user_dic", "PATH=/bin:/sbin:/usr/bin:/usr/sbin", kms, *openv ? openv : (char *)0, 0};
+		char *env[] = {"LD_PRELOAD=/lib/libdl.so.2:/shim.so", "LANG=ja_JP.UTF-8", "TZ=Asia/Tokyo", "HOME=/home/user_dic", "PATH=/bin:/sbin:/usr/bin:/usr/sbin", kms, *pln ? pln : "NOPLANES=1", *openv ? openv : (char *)0, 0};
 		execve("/FactoryMode.RELEASE", (char *[]){"/FactoryMode.RELEASE", 0}, env); _exit(127);
 	}
 	as_user();          /* root is over until giveback() */

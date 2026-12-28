@@ -157,5 +157,5 @@ def main():
         shutil.rmtree(ROOT, ignore_errors=True); os.rename(new, ROOT)
     finally: shutil.rmtree(new, ignore_errors=True)
     print('セットアップが終わりました。文字だけの画面（コンソール）で pomera と入力すると起動します')
-    if new_os: print('動作を確認していないバージョンの純正 OS です。うまく動かない場合は、上の「注意」の行と純正ソフトウェアのバージョンを添えてお知らせください\n  https://github.com/yasoteien/pomera-stock/issues')
+    if new_os: print('動作を確認していないバージョンの純正 OS です。うまく動かない場合は、上の「注意」の行と純正ファームウェアのバージョンを添えてお知らせください\n  https://github.com/yasoteien/pomera-stock/issues')
 main()
