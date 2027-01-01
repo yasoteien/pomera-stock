@@ -32,7 +32,7 @@ wget -O pomera-kernel.asc https://yasoteien.github.io/pomera-kernel-apt/pomera-k
 gpg --show-keys pomera-kernel.asc
 ```
 
-If the fingerprint is `E9B3 07FA F435 923A 22E2 A710 9110 B311 6ECA 5467` (it may be shown without spaces), register the key and the repository.
+If the key shown has the fingerprint `E851 1EBF A0BC C987 4407 189F A48C DB2C B35D CF76` (it may be shown without spaces), register the key and the repository.
 
 ```sh
 sudo install -m 0644 pomera-kernel.asc /usr/share/keyrings/pomera-kernel.asc

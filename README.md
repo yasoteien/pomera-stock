@@ -30,7 +30,7 @@ wget -O pomera-kernel.asc https://yasoteien.github.io/pomera-kernel-apt/pomera-k
 gpg --show-keys pomera-kernel.asc
 ```
 
-フィンガープリントが `E9B3 07FA F435 923A 22E2 A710 9110 B311 6ECA 5467` と一致したら、公開鍵とリポジトリを登録します。空白なしで表示されることもありますが、英数字の並びが同じなら問題ありません。
+表示された鍵のフィンガープリントが `E851 1EBF A0BC C987 4407 189F A48C DB2C B35D CF76` に一致したら、公開鍵とリポジトリを登録します。空白なしで表示されることもありますが、英数字の並びが同じなら問題ありません。
 
 ```sh
 sudo install -m 0644 pomera-kernel.asc /usr/share/keyrings/pomera-kernel.asc
